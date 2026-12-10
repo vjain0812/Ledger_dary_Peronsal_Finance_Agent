@@ -43,14 +43,14 @@ def build_model(settings: Settings, model_name: str | None = None) -> Any:
     )
 
 
-def build_agent(settings: Settings, tools: list[Any], checkpointer: Any, store: Any) -> Any:
+def build_agent(settings: Settings, tools: list[Any], checkpointer: Any, store: Any, *, prompt_suffix: str = "") -> Any:
     from langchain.agents import create_agent
 
     llm = build_model(settings)
     return create_agent(
         model=llm,
         tools=[*tools, make_analysis_tool(llm, tools)],
-        system_prompt=MEMORY_PROMPT,
+        system_prompt=(MEMORY_PROMPT + "\n" + prompt_suffix).strip(),
         checkpointer=checkpointer,
         store=store,
     )

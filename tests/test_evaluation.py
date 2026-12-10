@@ -1,0 +1,73 @@
+import json
+import os
+from unittest.mock import AsyncMock
+
+import pytest
+from langchain_core.embeddings import DeterministicFakeEmbedding
+from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import AIMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
+
+from app.evaluation.__main__ import FIXES, Grade, grade_case, retrieval_report, summarize
+from app.evaluation.cases import CASES
+
+
+class BudgetTestModel(BaseChatModel):
+    """Script only the provider boundary; LangChain and the MCP client execute the tool."""
+
+    @property
+    def _llm_type(self):
+        return "scripted-budget-fixture"
+
+    def bind_tools(self, tools, **kwargs):
+        return self
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+        if messages[-1].type == "tool":
+            msg = AIMessage(content=messages[-1].text)
+        else:
+            msg = AIMessage(content="", tool_calls=[{
+                "name": "calculate_budget_guardrail", "id": "call1",
+                "args": {"monthly_limit": 250, "spent_so_far": 275, "days_remaining": 5},
+            }])
+        return ChatResult(generations=[ChatGeneration(message=msg)])
+
+
+@pytest.mark.skipif(not os.getenv("TEST_MINILM"), reason="requires cached MCP embedding model")
+async def test_stateful_agent_with_real_mcp_and_grader_evidence(tmp_path, monkeypatch):
+    from langchain_mcp_adapters.tools import load_mcp_tools
+    from mcp.shared.memory import create_connected_server_and_client_session
+
+    from app.agent import build_agent
+    from app.config import Settings
+    from app.mcp_server.server import server
+    from app.memory.backend import open_memory
+    from app.memory.tools import make_memory_tools
+
+    settings = Settings(sqlite_dir=tmp_path, embed_dims=16)
+    monkeypatch.setattr("app.agent.build_model", lambda settings: BudgetTestModel())
+    judge = AsyncMock()
+    judge.ainvoke.return_value = Grade(**dict.fromkeys(FIXES, 5), evidence_note="Fixture grade.")
+    async with (
+        create_connected_server_and_client_session(server) as session,
+        open_memory(settings, DeterministicFakeEmbedding(size=16)) as (saver, store),
+    ):
+        tools = await load_mcp_tools(session)
+        agent = build_agent(settings, tools + make_memory_tools(), saver, store)
+        case = next(c for c in CASES if c.id == "overspent")
+        cfg = {"configurable": {"user_id": "fixture", "thread_id": "fixture:one"}}
+        result = await grade_case(agent, judge, case, cfg, 10)
+    assert "$25.00" in result["answer"]
+    assert result["evidence"][0]["tool"] == "calculate_budget_guardrail"
+    payload = json.loads(judge.ainvoke.call_args.args[0][1][1])
+    assert "$25.00" in str(payload["evidence"])
+    assert summarize([result, {"id": "outage", "error": "TimeoutError"}])["correctness"] == 2.5
+
+
+@pytest.mark.skipif(not os.getenv("TEST_MINILM"), reason="requires cached MiniLM")
+def test_retrieval_eval():
+    from app.knowledge.retrieval import Encoder, LocalIndex, model_directory
+
+    report = retrieval_report(LocalIndex(Encoder(model_directory())))
+    assert report["queries"] == 10
+    assert report["hit_at_1"] >= 0.8 and report["mrr_at_3"] >= 0.9
