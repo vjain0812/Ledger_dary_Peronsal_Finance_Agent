@@ -28,6 +28,7 @@ mcp = [
   "mcp>=1.2",
   "ddgs>=9.0",
   "numpy>=1.26",
+  "pymongo>=4.10,<5",
   "onnxruntime>=1.19",
   "huggingface-hub>=0.26",
   "tokenizers>=0.20",

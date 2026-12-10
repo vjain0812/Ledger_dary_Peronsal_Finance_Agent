@@ -15,6 +15,9 @@ services:
       retries: 10
 
   mcp-server:
+    environment:
+      KNOWLEDGE_BACKEND: ${KNOWLEDGE_BACKEND:-local}
+      MONGODB_URI: ${MONGODB_URI:-}
     build:
       context: .
       dockerfile: Dockerfile.mcp

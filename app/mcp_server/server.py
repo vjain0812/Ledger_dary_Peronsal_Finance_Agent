@@ -7,6 +7,7 @@ from dataclasses import asdict
 
 from mcp.server.fastmcp import Context, FastMCP
 
+from app.knowledge.mongo import MongoIndex, collection_for, connect
 from app.knowledge.retrieval import Encoder, LocalIndex, model_directory
 from app.mcp_server.calculators import budget_guardrail, card_rewards
 
@@ -14,8 +15,14 @@ from app.mcp_server.calculators import budget_guardrail, card_rewards
 @asynccontextmanager
 async def lifespan(server: FastMCP):
     encoder = await asyncio.to_thread(lambda: Encoder(model_directory()))
-    index = await asyncio.to_thread(LocalIndex, encoder)
-    yield index
+    backend = os.getenv("KNOWLEDGE_BACKEND", "local")
+    if backend == "local":
+        yield await asyncio.to_thread(LocalIndex, encoder)
+    elif backend in {"mongodb", "atlas"}:
+        with connect() as client:
+            yield await asyncio.to_thread(MongoIndex, encoder, collection_for(client), atlas=backend == "atlas")
+    else:
+        raise ValueError("KNOWLEDGE_BACKEND must be local, mongodb or atlas")
 
 
 server = FastMCP(
