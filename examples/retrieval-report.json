@@ -1,0 +1,119 @@
+{
+  "queries": 11,
+  "unrelated_queries": [
+    {
+      "query": "How do I repot an orchid?",
+      "hits": []
+    },
+    {
+      "query": "What will the weather be tomorrow in Lisbon?",
+      "hits": []
+    },
+    {
+      "query": "How do I adjust the shutter speed on my camera?",
+      "hits": []
+    }
+  ],
+  "abstention_rate": 1,
+  "hit_at_1": 0.9090909090909091,
+  "mrr_at_3": 0.9090909090909091,
+  "cases": [
+    {
+      "query": "How much spending room remains until the end of this month?",
+      "expected": "budgeting",
+      "hits": [
+        "budgeting.1",
+        "savings_allocation.1",
+        "statement_privacy.1"
+      ],
+      "rank": 1
+    },
+    {
+      "query": "How can I pace category spending across the remaining days?",
+      "expected": "budgeting",
+      "hits": [
+        "budgeting.1",
+        "savings_allocation.1",
+        "statement_privacy.1"
+      ],
+      "rank": 1
+    },
+    {
+      "query": "Will interest on unpaid debt cancel out cash back?",
+      "expected": "card_rewards",
+      "hits": [
+        "card_rewards.1"
+      ],
+      "rank": 1
+    },
+    {
+      "query": "Should I account for activation requirements and annual fees?",
+      "expected": "card_rewards",
+      "hits": [
+        "card_rewards.1"
+      ],
+      "rank": 1
+    },
+    {
+      "query": "How can I prepare for an abrupt loss of income?",
+      "expected": "emergency_fund",
+      "hits": [
+        "emergency_fund.1",
+        "savings_allocation.1"
+      ],
+      "rank": 1
+    },
+    {
+      "query": "What cash reserve would cover surprise household repairs?",
+      "expected": "emergency_fund",
+      "hits": [
+        "emergency_fund.1",
+        "statement_privacy.1",
+        "savings_allocation.1"
+      ],
+      "rank": 1
+    },
+    {
+      "query": "What do I need to know before setting aside part of my paycheck?",
+      "expected": "savings_allocation",
+      "hits": [
+        "savings_allocation.1",
+        "statement_privacy.1",
+        "budgeting.1"
+      ],
+      "rank": 1
+    },
+    {
+      "query": "How do bill due dates affect the amount I can save?",
+      "expected": "savings_allocation",
+      "hits": [
+        "savings_allocation.1",
+        "budgeting.1",
+        "statement_privacy.1"
+      ],
+      "rank": 1
+    },
+    {
+      "query": "Which personal details should I hide in a bank screenshot?",
+      "expected": "statement_privacy",
+      "hits": [
+        "statement_privacy.1"
+      ],
+      "rank": 1
+    },
+    {
+      "query": "What should I redact before uploading financial documents?",
+      "expected": "statement_privacy",
+      "hits": [
+        "statement_privacy.1"
+      ],
+      "rank": 1
+    },
+    {
+      "query": "Can interest on unpaid debt wipe out my cash back?",
+      "expected": "card_rewards",
+      "hits": [],
+      "rank": null
+    }
+  ]
+}
