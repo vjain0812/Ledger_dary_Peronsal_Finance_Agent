@@ -9,6 +9,8 @@ import hashlib
 import re
 from typing import Any, Literal
 
+from langgraph.store.base import PutOp
+
 from app.memory.guards import sanitize_for_prompt, validate_memory_content
 
 APP_NS = "ledger_dary"
@@ -38,18 +40,14 @@ async def save_memory_core(
     error = validate_memory_content(content, max_chars)
     if error:
         return f"Not saved: {error}."
+    if key and validate_memory_content(key, max_chars):
+        return "Not saved: invalid or sensitive memory key."
     key = normalize_key(key) or _default_key(content)
 
-    # A key is unique per user: remove it from other categories so facts are not duplicated.
-    for other in CATEGORIES:
-        if other != category:
-            await store.adelete((APP_NS, user_id, other), key)
-
-    await store.aput(
-        (APP_NS, user_id, category),
-        key,
-        {"content": content.strip(), "category": category},
-    )
+    # Move and update as one database batch, including on retry after an embedding failure.
+    operations = [PutOp((APP_NS, user_id, other), key, None) for other in CATEGORIES if other != category]
+    operations.append(PutOp((APP_NS, user_id, category), key, {"content": content.strip(), "category": category}))
+    await store.abatch(operations)
     return f"Saved memory key='{key}' in category '{category}'."
 
 

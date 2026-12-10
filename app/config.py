@@ -1,4 +1,5 @@
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -22,7 +23,8 @@ class Settings(BaseSettings):
     llm_max_retries: int = 2
 
     # Infra
-    database_url: str
+    database_url: str | None = None
+    sqlite_dir: Path | None = None
     mcp_url: str = "http://localhost:8000/mcp"
 
     # Auth

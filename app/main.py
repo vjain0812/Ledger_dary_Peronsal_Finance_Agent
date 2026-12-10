@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from app.agent import build_agent, build_embeddings, build_model, text_of, tool_calls_this_turn
 from app.auth import SlidingWindowLimiter, get_user_id
 from app.config import Settings, get_settings
+from app.memory.backend import open_memory
 from app.memory.guards import find_sensitive
 from app.memory.tools import delete_user_memories, make_memory_tools
 from app.perception import FinanceSnapshot, Intake, extract
@@ -38,17 +39,9 @@ def _hash(user_id: str) -> str:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     from langchain_mcp_adapters.client import MultiServerMCPClient
-    from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
-    from langgraph.store.postgres.aio import AsyncPostgresStore
 
     s = get_settings()
-    index = {"dims": s.embed_dims, "embed": build_embeddings(s), "fields": ["content"]}
-    async with (
-        AsyncPostgresSaver.from_conn_string(s.database_url) as checkpointer,
-        AsyncPostgresStore.from_conn_string(s.database_url, index=index) as store,
-    ):
-        await checkpointer.setup()
-        await store.setup()
+    async with open_memory(s, build_embeddings(s)) as (checkpointer, store):
         mcp_client = MultiServerMCPClient(
             {"ledger-dary": {"transport": "streamable_http", "url": s.mcp_url}}
         )
