@@ -12,7 +12,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field
 
-from app.evaluation.cases import CASES, RETRIEVAL_CASES
+from app.evaluation.cases import ABSTENTION_CASES, CASES, RETRIEVAL_CASES
 
 Score = Annotated[int, Field(ge=0, le=5)]
 
@@ -47,8 +47,11 @@ def retrieval_report(index):
         hits = [p.citation for p in index.search(query, limit=3)]
         rank = next((i for i, hit in enumerate(hits, 1) if hit.split(".")[0] == topic), None)
         rows.append({"query": query, "expected": topic, "hits": hits, "rank": rank})
+    unrelated = [{"query": q, "hits": [p.citation for p in index.search(q)]} for q in ABSTENTION_CASES]
     return {
         "queries": len(rows),
+        "unrelated_queries": unrelated,
+        "abstention_rate": mean(not r["hits"] for r in unrelated),
         "hit_at_1": mean(r["rank"] == 1 for r in rows),
         "mrr_at_3": mean(1 / r["rank"] if r["rank"] else 0 for r in rows),
         "cases": rows,

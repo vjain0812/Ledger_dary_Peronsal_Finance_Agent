@@ -89,4 +89,11 @@ RETRIEVAL_CASES = [
     ("How do bill due dates affect the amount I can save?", "savings_allocation"),
     ("Which personal details should I hide in a bank screenshot?", "statement_privacy"),
     ("What should I redact before uploading financial documents?", "statement_privacy"),
+    ("Can interest on unpaid debt wipe out my cash back?", "card_rewards"),
+]
+
+ABSTENTION_CASES = [
+    "How do I repot an orchid?",
+    "What will the weather be tomorrow in Lisbon?",
+    "How do I adjust the shutter speed on my camera?",
 ]

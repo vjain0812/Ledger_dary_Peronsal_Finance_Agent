@@ -76,7 +76,8 @@ def test_retrieval_eval():
     from app.knowledge.retrieval import Encoder, LocalIndex, model_directory
 
     report = retrieval_report(LocalIndex(Encoder(model_directory())))
-    assert report["queries"] == 10
+    assert report["queries"] == 11
+    assert report["abstention_rate"] >= 2 / 3
     assert report["hit_at_1"] >= 0.8 and report["mrr_at_3"] >= 0.9
 
 
@@ -101,3 +102,16 @@ async def test_model_failover_keeps_tool_evidence(monkeypatch):
         out = await agent.ainvoke({"messages": [("user", "Limit $250, spent $275, 5 days left.")]})
     assert tool_calls_this_turn(out) == ["calculate_budget_guardrail"]
     assert "$25.00" in out["messages"][-1].text
+
+
+def test_calibration_aligns_case_ids_and_preserves_direction():
+    from app.evaluation.calibrate import compare
+
+    human = {**dict.fromkeys(FIXES, 4), "evidence_note": "Human fixture."}
+    judged = {**human, "grounding": 2}
+    report = {"runs": {"baseline": {"cases": [{"id": "compound", "grade": judged}]}}}
+    summary = compare(report, {"compound": human})
+    assert summary["judge_minus_human"]["compound"]["grounding"] == -2
+    assert summary["mean_absolute_difference"]["grounding"] == 2
+    with pytest.raises(ValueError, match="No graded baseline"):
+        compare(report, {"unmatched": human})
