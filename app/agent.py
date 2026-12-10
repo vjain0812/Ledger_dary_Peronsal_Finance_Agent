@@ -2,6 +2,7 @@ from typing import Any
 
 from app.config import Settings
 from app.prompts import MEMORY_PROMPT
+from app.workflow import make_analysis_tool
 
 
 def text_of(result: dict) -> str:
@@ -41,12 +42,14 @@ def build_model(settings: Settings, model_name: str | None = None) -> Any:
         max_retries=settings.llm_max_retries,
     )
 
+
 def build_agent(settings: Settings, tools: list[Any], checkpointer: Any, store: Any) -> Any:
     from langchain.agents import create_agent
+
     llm = build_model(settings)
     return create_agent(
         model=llm,
-        tools=tools,
+        tools=[*tools, make_analysis_tool(llm, tools)],
         system_prompt=MEMORY_PROMPT,
         checkpointer=checkpointer,
         store=store,

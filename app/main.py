@@ -168,14 +168,17 @@ def create_app(use_lifespan: bool = True) -> FastAPI:
 
         async def events():
             try:
-                async for chunk, _meta in agent.astream(payload, config, stream_mode="messages"):
-                    if getattr(chunk, "type", "") != "AIMessageChunk":
-                        continue
-                    content = chunk.content
-                    if isinstance(content, list):
-                        content = "".join(b.get("text", "") for b in content if isinstance(b, dict))
-                    if content:
-                        yield f"data: {json.dumps({'text': content})}\n\n"
+                async with asyncio.timeout(s.request_timeout_s):
+                    async for chunk, meta in agent.astream(payload, config, stream_mode="messages"):
+                        if "specialist-internal" in meta.get("tags", []):
+                            continue
+                        if getattr(chunk, "type", "") != "AIMessageChunk":
+                            continue
+                        content = chunk.content
+                        if isinstance(content, list):
+                            content = "".join(b.get("text", "") for b in content if isinstance(b, dict))
+                        if content:
+                            yield f"data: {json.dumps({'text': content})}\n\n"
             except Exception:
                 log.exception("stream_error", extra={"user": _hash(user_id)})
                 yield f"event: error\ndata: {json.dumps({'detail': 'stream failed'})}\n\n"

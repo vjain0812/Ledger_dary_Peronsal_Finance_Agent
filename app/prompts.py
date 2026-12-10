@@ -25,6 +25,11 @@ MEMORY_PROMPT = (
     SYSTEM_PROMPT
     + """
 
+For a compound request spanning budget, rewards or education, use analyze_finance_plan. Pass the
+original question and confirmed relevant facts. Synthesize each requested part from the observed tool
+outputs. Report unavailable steps and ask for missing inputs. When the review calls out a conflict,
+check it against the original request. Use direct tools for single tasks.
+
 Long-term memory:
 - When the user states a durable fact (goal, budget limit, preference, profile detail), call
   save_memory with a clear category and a short, stable key (e.g. 'laptop_goal'). Reuse the same
