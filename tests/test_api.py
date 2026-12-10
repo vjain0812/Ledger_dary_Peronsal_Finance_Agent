@@ -108,3 +108,39 @@ def test_limiter_window():
     assert lim.allow("k", now=0) and lim.allow("k", now=1)
     assert not lim.allow("k", now=2)
     assert lim.allow("k", now=11)
+
+
+def test_statement_intake_and_chat_share_extraction(client):
+    import base64
+    import io
+    from unittest.mock import AsyncMock
+
+    from PIL import Image
+
+    from app.perception import Expense, FinanceSnapshot
+
+    buf = io.BytesIO()
+    Image.new("RGB", (10, 10)).save(buf, format="PNG")
+    encoded = base64.b64encode(buf.getvalue()).decode()
+    extractor = AsyncMock()
+    extractor.ainvoke.return_value = FinanceSnapshot(expenses=[Expense(amount_usd=13.40, merchant="Cafe")])
+    client.app.state.extractor = extractor
+    response = client.post("/intake", json={"image_base64": encoded}, headers=headers())
+    assert response.json()["expenses"][0]["amount_usd"] == 13.4
+    assert extractor.ainvoke.call_args.args[0][1][1][1]["image_url"]["url"].startswith("data:image/jpeg;base64,")
+    response = client.post("/chat", json={
+        "thread_id": "t", "message": "Summarize", "statement_image_base64": encoded
+    }, headers=headers())
+    assert response.status_code == 200
+    content = client.app.state.agent.calls[0][0]["messages"][0]["content"]
+    assert "Cafe" in content and encoded not in content
+
+
+def test_intake_validation_and_sensitive_chat(client):
+    from unittest.mock import AsyncMock
+
+    client.app.state.extractor = AsyncMock()
+    for payload in ({}, {"image_base64": "not base64!"}, {"text": "card 4111 1111 1111 1111"}):
+        assert client.post("/intake", json=payload, headers=headers()).status_code == 422
+    assert client.post("/chat", json={"thread_id": "t", "message": "pin: 1234"}, headers=headers()).status_code == 422
+    client.app.state.extractor.ainvoke.assert_not_called()

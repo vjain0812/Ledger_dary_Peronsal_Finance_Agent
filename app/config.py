@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     # LLM + embeddings
     google_api_key: SecretStr
     model_name: str = "gemini-3.5-flash-lite"
+    perception_model: str | None = None
     embed_model: str = "models/gemini-embedding-001"
     embed_dims: int = 1536
     llm_timeout_s: float = 30.0

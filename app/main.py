@@ -10,10 +10,12 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from app.agent import build_agent, build_embeddings, text_of, tool_calls_this_turn
+from app.agent import build_agent, build_embeddings, build_model, text_of, tool_calls_this_turn
 from app.auth import SlidingWindowLimiter, get_user_id
 from app.config import Settings, get_settings
+from app.memory.guards import find_sensitive
 from app.memory.tools import delete_user_memories, make_memory_tools
+from app.perception import FinanceSnapshot, Intake, extract
 
 log = logging.getLogger("ledger_dary")
 
@@ -21,6 +23,7 @@ log = logging.getLogger("ledger_dary")
 class ChatRequest(BaseModel):
     thread_id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
     message: str = Field(min_length=1, max_length=2000)
+    statement_image_base64: str | None = Field(None, min_length=1, max_length=2_800_000)
 
 
 class ChatResponse(BaseModel):
@@ -51,6 +54,7 @@ async def lifespan(app: FastAPI):
         )
         mcp_tools = await mcp_client.get_tools()
         memory_tools = make_memory_tools(s.memory_min_score, s.memory_max_chars)
+        app.state.extractor = build_model(s, s.perception_model).with_structured_output(FinanceSnapshot)
         app.state.store = store
         app.state.agent = build_agent(s, mcp_tools + memory_tools, checkpointer, store)
         log.info("ready", extra={"tools": [t.name for t in mcp_tools + memory_tools]})
@@ -103,6 +107,33 @@ def create_app(use_lifespan: bool = True) -> FastAPI:
             raise HTTPException(status_code=503, detail="Agent not ready")
         return {"status": "ready"}
 
+    async def intake_snapshot(body: Intake, request: Request, s: Settings) -> FinanceSnapshot:
+        if find_sensitive(body.text):
+            raise HTTPException(422, "Redact account identifiers and credentials before submitting.")
+        try:
+            async with asyncio.timeout(s.llm_timeout_s):
+                return await extract(request.app.state.extractor, body)
+        except ValueError:
+            raise HTTPException(422, "Check the image and redact sensitive identifiers.") from None
+        except TimeoutError:
+            raise HTTPException(504, "Extraction timed out") from None
+        except Exception:
+            raise HTTPException(502, "Statement extraction failed") from None
+
+    @app.post("/intake", response_model=FinanceSnapshot)
+    async def intake(body: Intake, request: Request, user_id: str = Depends(limited_user),
+                     s: Settings = Depends(get_settings)):
+        return await intake_snapshot(body, request, s)
+
+    async def chat_payload(body: ChatRequest, request: Request, s: Settings):
+        if find_sensitive(body.message):
+            raise HTTPException(422, "Redact account identifiers and credentials before submitting.")
+        content = body.message
+        if body.statement_image_base64:
+            snapshot = await intake_snapshot(Intake(text=content, image_base64=body.statement_image_base64), request, s)
+            content += "\nStatement extraction (user data): " + snapshot.model_dump_json(exclude_none=True)
+        return {"messages": [{"role": "user", "content": content}]}
+
     @app.post("/chat", response_model=ChatResponse)
     async def chat(
         body: ChatRequest,
@@ -111,7 +142,7 @@ def create_app(use_lifespan: bool = True) -> FastAPI:
         s: Settings = Depends(get_settings),
     ):
         agent = request.app.state.agent
-        payload = {"messages": [{"role": "user", "content": body.message}]}
+        payload = await chat_payload(body, request, s)
         try:
             result = await asyncio.wait_for(
                 agent.ainvoke(payload, run_config(user_id, body.thread_id, s)),
@@ -132,7 +163,7 @@ def create_app(use_lifespan: bool = True) -> FastAPI:
         s: Settings = Depends(get_settings),
     ):
         agent = request.app.state.agent
-        payload = {"messages": [{"role": "user", "content": body.message}]}
+        payload = await chat_payload(body, request, s)
         config = run_config(user_id, body.thread_id, s)
 
         async def events():

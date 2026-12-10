@@ -31,16 +31,19 @@ def build_embeddings(settings: Settings) -> Any:
     )
 
 
-def build_agent(settings: Settings, tools: list[Any], checkpointer: Any, store: Any) -> Any:
-    from langchain.agents import create_agent
+def build_model(settings: Settings, model_name: str | None = None) -> Any:
     from langchain_google_genai import ChatGoogleGenerativeAI
 
-    llm = ChatGoogleGenerativeAI(
-        model=settings.model_name,
+    return ChatGoogleGenerativeAI(
+        model=model_name or settings.model_name,
         api_key=settings.google_api_key.get_secret_value(),
         timeout=settings.llm_timeout_s,
         max_retries=settings.llm_max_retries,
     )
+
+def build_agent(settings: Settings, tools: list[Any], checkpointer: Any, store: Any) -> Any:
+    from langchain.agents import create_agent
+    llm = build_model(settings)
     return create_agent(
         model=llm,
         tools=tools,

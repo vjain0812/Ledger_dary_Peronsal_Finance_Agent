@@ -16,6 +16,7 @@ api = [
   "pydantic>=2.7",
   "pydantic-settings>=2.3",
   "pyjwt>=2.8",
+  "pillow>=11",
   "langchain>=1.0",
   "langgraph>=1.0",
   "langchain-google-genai>=3.0",
