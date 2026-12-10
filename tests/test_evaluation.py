@@ -40,7 +40,7 @@ async def test_stateful_agent_with_real_mcp_and_grader_evidence(tmp_path, monkey
 
     from app.agent import build_agent
     from app.config import Settings
-    from app.mcp_server.server import server
+    from app.mcp_server.server import finance_server
     from app.memory.backend import open_memory
     from app.memory.tools import make_memory_tools
 
@@ -49,6 +49,7 @@ async def test_stateful_agent_with_real_mcp_and_grader_evidence(tmp_path, monkey
     judge = AsyncMock()
     judge.ainvoke.return_value = Grade(**dict.fromkeys(FIXES, 5), evidence_note="Fixture grade.")
     async with (
+        finance_server() as server,
         create_connected_server_and_client_session(server) as session,
         open_memory(settings, DeterministicFakeEmbedding(size=16)) as (saver, store),
     ):

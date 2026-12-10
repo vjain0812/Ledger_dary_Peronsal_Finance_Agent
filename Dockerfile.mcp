@@ -9,4 +9,6 @@ USER app
 RUN python -c "from app.knowledge.retrieval import model_directory; model_directory()"
 ENV HF_HUB_OFFLINE=1
 EXPOSE 8000
+HEALTHCHECK --interval=5s --start-period=20s --timeout=3s --retries=5 \
+  CMD python -c "import urllib.request as u; u.urlopen('http://localhost:8000/health')"
 CMD ["python", "-m", "app.mcp_server.server"]

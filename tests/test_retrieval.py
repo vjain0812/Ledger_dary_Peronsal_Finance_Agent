@@ -34,9 +34,9 @@ def test_real_encoder_and_chunk_overlap():
 async def test_mcp_discovers_and_runs_tools():
     from mcp.shared.memory import create_connected_server_and_client_session
 
-    from app.mcp_server.server import server
+    from app.mcp_server.server import finance_server
 
-    async with create_connected_server_and_client_session(server) as client:
+    async with finance_server() as server, create_connected_server_and_client_session(server) as client:
         tools = {t.name: t for t in (await client.list_tools()).tools}
         assert "ctx" not in tools["retrieve_finance_guidance"].inputSchema["properties"]
         result = await client.call_tool("retrieve_finance_guidance", {"query": "How do I compare cash back rewards?"})

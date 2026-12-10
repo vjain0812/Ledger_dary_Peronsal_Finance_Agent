@@ -93,7 +93,7 @@ async def live_report(compare):
 
     from app.agent import build_agent, build_embeddings, build_model
     from app.config import Settings
-    from app.mcp_server.server import server
+    from app.mcp_server.server import finance_server
     from app.memory.backend import open_memory
     from app.memory.tools import make_memory_tools
 
@@ -101,7 +101,7 @@ async def live_report(compare):
     judge_name = os.environ.get("JUDGE_MODEL") or settings.model_name
     judge = build_model(settings, judge_name).with_structured_output(Grade)
     report = {"actor": settings.model_name, "judge": judge_name, "runs": {}}
-    async with create_connected_server_and_client_session(server) as session:
+    async with finance_server() as server, create_connected_server_and_client_session(server) as session:
         tools = await load_mcp_tools(session)
         tools += make_memory_tools(settings.memory_min_score, settings.memory_max_chars)
         patch = ""

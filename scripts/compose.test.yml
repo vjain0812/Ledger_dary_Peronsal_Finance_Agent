@@ -1,0 +1,9 @@
+services:
+  api:
+    env_file: !override
+      - ${LEDGER_TEST_ENV:?use scripts/verify_stack.sh}
+    ports: !reset []
+  mcp-server:
+    environment:
+      KNOWLEDGE_BACKEND: local
+      MONGODB_URI: ""

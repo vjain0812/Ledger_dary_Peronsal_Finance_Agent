@@ -3,11 +3,11 @@ import hashlib
 import json
 import logging
 import time
-import uuid
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import StreamingResponse
+from langchain_core.callbacks.usage import UsageMetadataCallbackHandler
 from pydantic import BaseModel, Field
 
 from app.agent import build_agent, build_embeddings, build_model, text_of, tool_calls_this_turn
@@ -17,8 +17,7 @@ from app.memory.backend import open_memory
 from app.memory.guards import find_sensitive
 from app.memory.tools import delete_user_memories, make_memory_tools
 from app.perception import FinanceSnapshot, Intake, extract
-
-log = logging.getLogger("ledger_dary")
+from app.telemetry import event, record_usage, request_id
 
 
 class ChatRequest(BaseModel):
@@ -42,15 +41,13 @@ async def lifespan(app: FastAPI):
 
     s = get_settings()
     async with open_memory(s, build_embeddings(s)) as (checkpointer, store):
-        mcp_client = MultiServerMCPClient(
-            {"ledger-dary": {"transport": "streamable_http", "url": s.mcp_url}}
-        )
+        mcp_client = MultiServerMCPClient({"ledger-dary": {"transport": "streamable_http", "url": s.mcp_url}})
         mcp_tools = await mcp_client.get_tools()
         memory_tools = make_memory_tools(s.memory_min_score, s.memory_max_chars)
         app.state.extractor = build_model(s, s.perception_model).with_structured_output(FinanceSnapshot)
         app.state.store = store
         app.state.agent = build_agent(s, mcp_tools + memory_tools, checkpointer, store)
-        log.info("ready", extra={"tools": [t.name for t in mcp_tools + memory_tools]})
+        event("ready", tools=[t.name for t in mcp_tools + memory_tools] + ["analyze_finance_plan"])
         yield
 
 
@@ -60,18 +57,17 @@ def create_app(use_lifespan: bool = True) -> FastAPI:
 
     @app.middleware("http")
     async def request_log(request: Request, call_next):
-        request_id = request.headers.get("x-request-id") or uuid.uuid4().hex[:12]
+        trace_id = request_id(request.headers.get("x-request-id"))
+        request.state.trace_id = trace_id
         start = time.perf_counter()
         response = await call_next(request)
-        response.headers["x-request-id"] = request_id
-        log.info(
+        response.headers["x-request-id"] = trace_id
+        event(
             "request",
-            extra={
-                "request_id": request_id,
-                "path": request.url.path,
-                "status": response.status_code,
-                "ms": round((time.perf_counter() - start) * 1000),
-            },
+            request_id=trace_id,
+            path=getattr(request.scope.get("route"), "path", "unmatched"),
+            status=response.status_code,
+            response_headers_ms=round((time.perf_counter() - start) * 1000),
         )
         return response
 
@@ -114,8 +110,9 @@ def create_app(use_lifespan: bool = True) -> FastAPI:
             raise HTTPException(502, "Statement extraction failed") from None
 
     @app.post("/intake", response_model=FinanceSnapshot)
-    async def intake(body: Intake, request: Request, user_id: str = Depends(limited_user),
-                     s: Settings = Depends(get_settings)):
+    async def intake(
+        body: Intake, request: Request, user_id: str = Depends(limited_user), s: Settings = Depends(get_settings)
+    ):
         return await intake_snapshot(body, request, s)
 
     async def chat_payload(body: ChatRequest, request: Request, s: Settings):
@@ -136,17 +133,21 @@ def create_app(use_lifespan: bool = True) -> FastAPI:
     ):
         agent = request.app.state.agent
         payload = await chat_payload(body, request, s)
+        usage = UsageMetadataCallbackHandler()
+        config = {**run_config(user_id, body.thread_id, s), "callbacks": [usage]}
         try:
             result = await asyncio.wait_for(
-                agent.ainvoke(payload, run_config(user_id, body.thread_id, s)),
+                agent.ainvoke(payload, config),
                 timeout=s.request_timeout_s,
             )
         except TimeoutError:
             raise HTTPException(status_code=504, detail="Request timed out") from None
         except Exception:
-            log.exception("agent_error", extra={"user": _hash(user_id)})
+            event("agent_error", request_id=request.state.trace_id)
             raise HTTPException(status_code=502, detail="The assistant failed. Try again.") from None
-        return ChatResponse(reply=text_of(result), tool_calls=tool_calls_this_turn(result))
+        calls = tool_calls_this_turn(result)
+        record_usage(request.state.trace_id, usage, calls)
+        return ChatResponse(reply=text_of(result), tool_calls=calls)
 
     @app.post("/chat/stream")
     async def chat_stream(
@@ -157,7 +158,8 @@ def create_app(use_lifespan: bool = True) -> FastAPI:
     ):
         agent = request.app.state.agent
         payload = await chat_payload(body, request, s)
-        config = run_config(user_id, body.thread_id, s)
+        usage = UsageMetadataCallbackHandler()
+        config = {**run_config(user_id, body.thread_id, s), "callbacks": [usage]}
 
         async def events():
             try:
@@ -173,8 +175,9 @@ def create_app(use_lifespan: bool = True) -> FastAPI:
                         if content:
                             yield f"data: {json.dumps({'text': content})}\n\n"
             except Exception:
-                log.exception("stream_error", extra={"user": _hash(user_id)})
+                event("stream_error", request_id=request.state.trace_id)
                 yield f"event: error\ndata: {json.dumps({'detail': 'stream failed'})}\n\n"
+            record_usage(request.state.trace_id, usage)
             yield "event: done\ndata: {}\n\n"
 
         return StreamingResponse(events(), media_type="text/event-stream")
@@ -182,7 +185,7 @@ def create_app(use_lifespan: bool = True) -> FastAPI:
     @app.delete("/me/memory")
     async def erase_my_memory(request: Request, user_id: str = Depends(limited_user)):
         removed = await delete_user_memories(request.app.state.store, user_id)
-        log.info("memory_erased", extra={"user": _hash(user_id), "count": removed})
+        event("memory_erased", user=_hash(user_id), count=removed)
         return {"deleted": removed}
 
     return app

@@ -144,3 +144,16 @@ def test_intake_validation_and_sensitive_chat(client):
         assert client.post("/intake", json=payload, headers=headers()).status_code == 422
     assert client.post("/chat", json={"thread_id": "t", "message": "pin: 1234"}, headers=headers()).status_code == 422
     client.app.state.extractor.ainvoke.assert_not_called()
+
+
+def test_telemetry_correlates_requests_without_message_content(client, caplog):
+    import json
+    import logging
+
+    caplog.set_level(logging.INFO, logger="ledger_dary")
+    response = client.post("/chat", json={"thread_id": "private-thread", "message": "private goal"},
+                           headers={**headers(), "x-request-id": "unsuitable free text"})
+    events = [json.loads(r.message) for r in caplog.records if r.name == "ledger_dary"]
+    assert {e["event"] for e in events} >= {"model_usage", "request"}
+    assert all(e["request_id"] == response.headers["x-request-id"] for e in events)
+    assert "private" not in str(events) and "unsuitable" not in str(events)

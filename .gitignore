@@ -6,3 +6,7 @@ __pycache__/
 .ruff_cache/
 *.egg-info/
 *.sqlite
+.DS_Store
+.ledger-state/
+*.sqlite-shm
+*.sqlite-wal
