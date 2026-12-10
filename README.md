@@ -1,6 +1,6 @@
 # Ledger-dary
 
-Ledger-dary is a personal finance coach that answers questions about a user's stated budget, card terms and savings goals. A FastAPI service runs a LangGraph agent backed by Gemini. Finance calculations and retrieval run in a separate Model Context Protocol (MCP) service.
+Ledger-dary is a personal project I built to help people understand their budgets, compare card rewards, and keep track of savings goals. A FastAPI service runs a LangGraph agent backed by Gemini. Finance calculations and retrieval run in a separate Model Context Protocol (MCP) service.
 
 For example, a user with a $400 dining limit, $260 spent and 14 days left can ask for a daily target and compare two cards on $120 of monthly dining. The budget tool returns $140 remaining and $10 per day. The rewards tool returns $4.80 at 4% and $2.40 at 2%. The agent can call both specialists, check their outputs, and explain which assumptions came from the user.
 
@@ -37,13 +37,13 @@ flowchart LR
     K --> V[(Local vectors or MongoDB)]
 ```
 
-| Class project | Implementation | Where to inspect |
+| Capability | Implementation | Where to inspect |
 | --- | --- | --- |
-| 1 · Perception and prompting | Extract text or redacted statement images into typed income, budget, purchase and savings fields. Missing and contradictory facts have an explicit representation. | [Extraction](app/perception.py), [agent prompts](app/prompts.py) |
-| 2 · Tool use and RAG | Discover tools over streamable HTTP. Execute arithmetic deterministically. Retrieve passages for source-grounded generation or search the web for educational material. | [MCP service](app/mcp_server/server.py), [retrieval](app/knowledge/retrieval.py) |
-| 3 · Memory | Restore conversation checkpoints by user and thread. Store, update, retrieve and erase durable facts in a separate user namespace with a similarity cutoff. | [Persistence](app/memory/backend.py), [memory tools](app/memory/tools.py), [restart test](tests/test_persistence.py) |
-| 4 · Multi-agent planning | Route a compound goal to up to three tool-restricted specialists. Run independent tasks concurrently, review actual outputs, and allow one revised attempt. The root agent synthesizes the answer. | [Planner and executors](app/workflow.py), [failure recovery tests](tests/test_workflow.py) |
-| 5 · Evaluation and learning | Score synthetic conversations against tool evidence, measure latency and token usage, then compare a baseline with one targeted prompt change on fresh state. | [Evaluation runner](app/evaluation/__main__.py), [scenario set](app/evaluation/cases.py) |
+| Statement intake and prompting | Extract text or redacted statement images into typed income, budget, purchase and savings fields. Missing and contradictory facts have an explicit representation. | [Extraction](app/perception.py), [agent prompts](app/prompts.py) |
+| MCP tool calling and RAG | Discover tools over streamable HTTP. Execute arithmetic deterministically. Retrieve passages for source-grounded generation or search the web for educational material. | [MCP service](app/mcp_server/server.py), [retrieval](app/knowledge/retrieval.py) |
+| Conversation and semantic memory | Restore conversation checkpoints by user and thread. Store, update, retrieve and erase durable facts in a separate user namespace with a similarity cutoff. | [Persistence](app/memory/backend.py), [memory tools](app/memory/tools.py), [restart test](tests/test_persistence.py) |
+| Multi-agent planning | Route a compound goal to up to three tool-restricted specialists. Run independent tasks concurrently, review actual outputs, and allow one revised attempt. The root agent synthesizes the answer. | [Planner and executors](app/workflow.py), [failure recovery tests](tests/test_workflow.py) |
+| Evaluation and prompt iteration | Score synthetic conversations against tool evidence, measure latency and token usage, then compare a baseline with one targeted prompt change on fresh state. | [Evaluation runner](app/evaluation/__main__.py), [scenario set](app/evaluation/cases.py) |
 
 ### Retrieval and memory
 
