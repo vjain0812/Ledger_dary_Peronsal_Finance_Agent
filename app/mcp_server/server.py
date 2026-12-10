@@ -1,16 +1,37 @@
 """Standalone MCP tool server. Run as its own service:  python -m app.mcp_server.server"""
 
+import asyncio
 import os
+from contextlib import asynccontextmanager
+from dataclasses import asdict
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp import Context, FastMCP
 
+from app.knowledge.retrieval import Encoder, LocalIndex, model_directory
 from app.mcp_server.calculators import budget_guardrail, card_rewards
+
+
+@asynccontextmanager
+async def lifespan(server: FastMCP):
+    encoder = await asyncio.to_thread(lambda: Encoder(model_directory()))
+    index = await asyncio.to_thread(LocalIndex, encoder)
+    yield index
+
 
 server = FastMCP(
     "ledger-dary-finance-tools",
+    lifespan=lifespan,
     host=os.getenv("MCP_HOST", "0.0.0.0"),
     port=int(os.getenv("MCP_PORT", "8000")),
 )
+
+
+@server.tool()
+async def retrieve_finance_guidance(query: str, ctx: Context) -> list[dict]:
+    """Search the project guidance about budgets, rewards, savings and privacy. Cite returned passage IDs."""
+    index = ctx.request_context.lifespan_context
+    hits = await asyncio.to_thread(index.search, query[:2000])
+    return [asdict(hit) for hit in hits]
 
 
 @server.tool()
