@@ -26,10 +26,16 @@ class BudgetTestModel(BaseChatModel):
         if messages[-1].type == "tool":
             msg = AIMessage(content=messages[-1].text)
         else:
-            msg = AIMessage(content="", tool_calls=[{
-                "name": "calculate_budget_guardrail", "id": "call1",
-                "args": {"monthly_limit": 250, "spent_so_far": 275, "days_remaining": 5},
-            }])
+            msg = AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "name": "calculate_budget_guardrail",
+                        "id": "call1",
+                        "args": {"monthly_limit": 250, "spent_so_far": 275, "days_remaining": 5},
+                    }
+                ],
+            )
         return ChatResult(generations=[ChatGeneration(message=msg)])
 
 
@@ -72,3 +78,26 @@ def test_retrieval_eval():
     report = retrieval_report(LocalIndex(Encoder(model_directory())))
     assert report["queries"] == 10
     assert report["hit_at_1"] >= 0.8 and report["mrr_at_3"] >= 0.9
+
+
+@pytest.mark.skipif(not os.getenv("TEST_MINILM"), reason="requires cached MCP embedding model")
+async def test_model_failover_keeps_tool_evidence(monkeypatch):
+    from langchain_mcp_adapters.tools import load_mcp_tools
+    from mcp.shared.memory import create_connected_server_and_client_session
+
+    from app.agent import build_agent, tool_calls_this_turn
+    from app.config import Settings
+    from app.mcp_server.server import finance_server
+
+    class Unavailable(BudgetTestModel):
+        def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+            raise TimeoutError("primary unavailable")
+
+    monkeypatch.setattr(
+        "app.agent.build_model", lambda settings, name=None: BudgetTestModel() if name else Unavailable()
+    )
+    async with finance_server() as server, create_connected_server_and_client_session(server) as session:
+        agent = build_agent(Settings(fallback_model="fixture-backup"), await load_mcp_tools(session), None, None)
+        out = await agent.ainvoke({"messages": [("user", "Limit $250, spent $275, 5 days left.")]})
+    assert tool_calls_this_turn(out) == ["calculate_budget_guardrail"]
+    assert "$25.00" in out["messages"][-1].text

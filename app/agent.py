@@ -1,5 +1,7 @@
 from typing import Any
 
+from langchain.agents.middleware import ModelFallbackMiddleware
+
 from app.config import Settings
 from app.prompts import MEMORY_PROMPT
 from app.workflow import make_analysis_tool
@@ -47,9 +49,12 @@ def build_agent(settings: Settings, tools: list[Any], checkpointer: Any, store: 
     from langchain.agents import create_agent
 
     llm = build_model(settings)
+    backup = build_model(settings, settings.fallback_model) if settings.fallback_model else None
+    middleware = [ModelFallbackMiddleware(backup)] if backup else []
     return create_agent(
         model=llm,
-        tools=[*tools, make_analysis_tool(llm, tools)],
+        tools=[*tools, make_analysis_tool(llm, tools, middleware=middleware, backup=backup)],
+        middleware=middleware,
         system_prompt=(MEMORY_PROMPT + "\n" + prompt_suffix).strip(),
         checkpointer=checkpointer,
         store=store,

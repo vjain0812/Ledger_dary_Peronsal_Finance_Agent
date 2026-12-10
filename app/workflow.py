@@ -107,18 +107,26 @@ def build_workflow(planner, specialists, reviewer):
     return graph.compile(checkpointer=False)
 
 
-def make_analysis_tool(model, tools):
+def structured_with_backup(model, schema, backup=None):
+    primary = model.with_structured_output(schema)
+    return primary.with_fallbacks([backup.with_structured_output(schema)]) if backup else primary
+
+
+def make_analysis_tool(model, tools, *, middleware=(), backup=None):
     catalog = {t.name: t for t in tools}
     specialists = {
         role: create_agent(
             model=model,
             tools=[catalog[name] for name in names],
             checkpointer=False,
+            middleware=middleware,
             system_prompt=SYSTEM_PROMPT + f"\nHandle only the {role} part. Report tool evidence or gaps.",
         )
         for role, names in ROLE_TOOLS.items()
     }
-    workflow = build_workflow(model.with_structured_output(Plan), specialists, model.with_structured_output(Review))
+    workflow = build_workflow(
+        structured_with_backup(model, Plan, backup), specialists, structured_with_backup(model, Review, backup)
+    )
 
     @tool
     async def analyze_finance_plan(goal: Annotated[str, Field(min_length=1, max_length=5000)]) -> dict:
